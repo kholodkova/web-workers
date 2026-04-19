@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Web Worker reuse</title>
+  <style>
+    @keyframes spinner {
+      0% { transform: scale(.1) rotate(0deg); fill: currentColor; }
+      33% { transform: scale(1) rotate(150deg); fill: transparent; }
+      66% { transform: scale(1) rotate(210deg); fill: transparent; }
+      100% { transform: scale(.1) rotate(360deg); fill: currentColor; }
+    }
+    .spinner {
+      animation: spinner 1.5s infinite linear;
+      color: rgb(6, 75, 67);
+      width: 64px;
+      height: 56px;
+    }
+  </style>
+</head>
+<body>
+  <button id="start">Start!</button>
+  <div>
+    <svg class="spinner" xmlns="http://www.w3.org/2000/svg" width="64" height="56" fill="none">
+      <path stroke="currentColor" stroke-width="4" d="M3.464 30a4 4 0 0 1 0-4L16 4.287a4 4 0 0 1 3.464-2h25.072a4 4 0 0 1 3.464 2L60.536 26a4 4 0 0 1 0 4L48 51.713a4 4 0 0 1-3.464 2H19.464a4 4 0 0 1-3.464-2L3.464 30Z"/>
+    </svg>
+  </div>
+  <div id="result"></div>
+
+  <script>
+    let worker = null;
+
+    document.getElementById('start').addEventListener('click', () => {
+      if (window.Worker) {
+        if (!worker) {
+          worker = new Worker('./thread.js');
+          // console.log('[' + new Date().toLocaleTimeString() + '] Воркер создан:', worker);
+
+          worker.onmessage = (evt) => {
+            document.getElementById('result').innerHTML = `Результат: ${evt.data}`;
+            // console.log('[' + new Date().toLocaleTimeString() + '] Получен результат от воркера:', evt.data);
+          };
+
+          worker.onerror = (error) => {
+            console.error('[' + new Date().toLocaleTimeString() + '] Ошибка воркера:', error);
+            document.getElementById('result').innerHTML = 'Ошибка вычислений';
+          };
+        }
+
+        worker.postMessage('start');
+      } else {
+        document.getElementById('result').innerHTML = 'Web Worker не поддерживаются';
+      }
+    });
+
+    window.addEventListener('beforeunload', () => {
+      if (worker) {
+        worker.terminate();
+      }
+    });
+  </script>
+</body>
+</html>
