@@ -28,20 +28,26 @@
   <div id="result"></div>
 
   <script>
+    const channel = new BroadcastChannel('computation_channel');
+    let worker = null;
     document.getElementById('start').addEventListener('click', () => {
       if (window.Worker) {
-        const thread = new Worker('./thread.js');
+        worker = new Worker('./thread.js');
         // console.log('Воркер создан:', thread);
- 
-        thread.onmessage = (evt) => {
-          document.getElementById('result').innerHTML = `Результат: ${evt.data}`;
-          // console.log('Получен результат от воркера:', evt.data);
+
+        channel.onmessage = (event) => {
+          if (event.data.type === 'computation_result') {
+            document.getElementById('result').innerHTML = `Результат: ${event.data.data}`;
+            // console.log('Получен результат от воркера:', evt.data);
+          }
         };
 
-        thread.onerror = (error) => {
-          console.error('Ошибка воркера:', error);
+        channel.onerror = (error) => {
+          console.error('Ошибка канала:', error);
           document.getElementById('result').innerHTML = 'Ошибка вычислений';
         };
+
+        channel.postMessage({ cmd: 'start' });
       } else {
         document.getElementById('result').innerHTML = 'Web Workers не поддерживаются';
       }

@@ -28,6 +28,7 @@
   <div id="result"></div>
 
   <script>
+    const channel = new BroadcastChannel('computation_channel');
     let worker = null;
 
     document.getElementById('start').addEventListener('click', () => {
@@ -35,21 +36,22 @@
         if (!worker) {
           worker = new Worker('./thread.js');
           // console.log('[' + new Date().toLocaleTimeString() + '] Воркер создан:', worker);
-
-          worker.onmessage = (evt) => {
-            document.getElementById('result').innerHTML = `Результат: ${evt.data}`;
-            // console.log('[' + new Date().toLocaleTimeString() + '] Получен результат от воркера:', evt.data);
-          };
-
-          worker.onerror = (error) => {
-            console.error('[' + new Date().toLocaleTimeString() + '] Ошибка воркера:', error);
-            document.getElementById('result').innerHTML = 'Ошибка вычислений';
-          };
         }
+        channel.onmessage = (event) => {
+          if (event.data.type === 'computation_result') {
+            document.getElementById('result').innerHTML = `Результат: ${event.data.data}`;
+            // console.log('[' + new Date().toLocaleTimeString() + '] Получен результат от воркера:', event.data.data);
+          }
+        };
 
-        worker.postMessage('start');
+        channel.onerror = (error) => {
+          // console.error('[' + new Date().toLocaleTimeString() + '] Ошибка канала:', error);
+          document.getElementById('result').innerHTML = 'Ошибка вычислений';
+        };
+
+        channel.postMessage({ cmd: 'start' });
       } else {
-        document.getElementById('result').innerHTML = 'Web Worker не поддерживаются';
+        document.getElementById('result').innerHTML = 'Web Workers не поддерживаются';
       }
     });
 
@@ -57,6 +59,7 @@
       if (worker) {
         worker.terminate();
       }
+      channel.close();
     });
   </script>
 </body>

@@ -1,7 +1,8 @@
-// console.log('[' + new Date().toLocaleTimeString() + '] Воркер инициализирован');
-self.onmessage = (event) => {
+const channel = new BroadcastChannel('computation_channel');
+// console.log('[' + new Date().toLocaleTimeString() + '] Воркер инициализирован и подключён к каналу');
+channel.onmessage = (event) => {
   // console.log('[' + new Date().toLocaleTimeString() + '] Воркер получил команду:', event.data);
-  if (event.data === 'start') {
+  if (event.data.cmd === 'start') {
     // console.log('[' + new Date().toLocaleTimeString() + '] Начинаем вычисления...');
 
     const slowFunction = (timeout = 3000) => {
@@ -19,6 +20,10 @@ self.onmessage = (event) => {
 
     const result = slowFunction(3000);
     // console.log('[' + new Date().toLocaleTimeString() + '] Вычисления завершены, отправляем результат:', result);
-    postMessage(result);
+
+    channel.postMessage({
+      type: 'computation_result',
+      data: result
+    });
   }
 };
