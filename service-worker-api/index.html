@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Service Worker API</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 800px;
+      margin: 20px auto;
+      padding: 20px;
+    }
+    .controls {
+      margin: 20px 0;
+      display: flex;
+      gap: 10px;
+    }
+    button {
+      padding: 10px 20px;
+      font-size: 16px;
+    }
+    .spinner {
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      border: 2px solid #f3f3f3;
+      border-top: 2px solid #3498db;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <h1>Синхронизация через Service Worker</h1>
+  <div class="controls">
+    <button id="start">Start! (пересчёт)</button>
+    <button id="unregister">Unregister Service Worker</button>
+  </div>
+  <div>
+    <strong>Статус:</strong> <span id="status">Инициализация...</span>
+  </div>
+  <div>
+    <strong>Последний результат:</strong> <span id="result">-</span>
+  </div>
+  <div>
+    <strong>Время вычисления:</strong> <span id="timestamp">-</span>
+  </div>
+
+  <script>
+    const getServiceWorker = async (scriptURL, options) => {
+      if ("serviceWorker" in navigator) {
+        try {
+          let registration = await navigator.serviceWorker.getRegistration();
+          if (!registration) {
+            registration = await navigator.serviceWorker.register(scriptURL, options);
+            await navigator.serviceWorker.ready;
+          }
+          return {
+            registration: registration,
+            container: navigator.serviceWorker,
+            controller: registration.active,
+            addEventListener: navigator.serviceWorker.addEventListener.bind(navigator.serviceWorker),
+            postMessage: registration.active.postMessage.bind(registration.active)
+          };
+        } catch (error) {
+          console.error(`Registration failed with ${error}`);
+        }
+      }
+    };
+
+    (async () => {
+      const serviceWorker = await getServiceWorker("./thread.js", { scope: "./" });
+      if (!serviceWorker) {
+        document.getElementById('status').textContent = 'Service Worker не поддерживается';
+        return;
+      }
+
+      // Подписываемся на сообщения ДО отправки любых команд
+      serviceWorker.addEventListener('message', (event) => {
+        const data = event.data;
+        if (data.type === 'computation_result') {
+          document.getElementById('result').textContent = data.result;
+          document.getElementById('timestamp').textContent = new Date(data.timestamp).toLocaleTimeString();
+          document.getElementById('status').textContent = 'Результат обновлён';
+        } else if (data.type === 'cache_status') {
+          if (data.hasCache) {
+            document.getElementById('result').textContent = data.result;
+            document.getElementById('timestamp').textContent = new Date(data.timestamp).toLocaleTimeString();
+            document.getElementById('status').textContent = 'Использован закэшированный результат';
+          } else {
+            document.getElementById('status').textContent = 'Кэша нет, запустите вычисления';
+          }
+        } else if (data.type === 'sw_unregistered') {
+          document.getElementById('status').textContent = 'Service Worker удалён';
+          document.getElementById('result').textContent = '-';
+          document.getElementById('timestamp').textContent = '-';
+        }
+      });
+
+      // Ждём готовности воркера перед отправкой команд
+      await navigator.serviceWorker.ready;
+
+      // Запрос закэшированного результата при загрузке — только один раз
+      serviceWorker.postMessage({ type: 'get_cache' });
+
+      document.getElementById('start').addEventListener('click', () => {
+        document.getElementById('status').innerHTML = 'Вычисления... <span class="spinner"></span>';
+        serviceWorker.postMessage({
+          type: 'recalculate',
+          timeout: 3000
+        });
+      });
+
+      document.getElementById('unregister').addEventListener('click', async () => {
+        if (serviceWorker.registration) {
+          serviceWorker.postMessage({ type: 'unregister' });
+          await serviceWorker.registration.unregister();
+          document.getElementById('status').textContent = 'Service Worker удалён';
+          document.getElementById('result').textContent = '-';
+          document.getElementById('timestamp').textContent = '-';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
