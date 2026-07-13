@@ -50,19 +50,20 @@
     <strong>Время вычисления:</strong> <span id="timestamp">-</span>
   </div>
 
+  <script src="./contract.js"></script>
   <script>
     const getServiceWorker = async (scriptURL, options) => {
-      if ("serviceWorker" in navigator) {
+      if ('serviceWorker' in navigator) {
         try {
           let registration = await navigator.serviceWorker.getRegistration();
           if (!registration) {
             registration = await navigator.serviceWorker.register(scriptURL, options);
-            await navigator.serviceWorker.ready;
           }
+          await navigator.serviceWorker.ready;
           return {
-            registration: registration,
-            container: navigator.serviceWorker,
-            controller: registration.active,
+            registration: registration,        // ServiceWorkerRegistration
+            container: navigator.serviceWorker, // ServiceWorkerContainer
+            controller: registration.active,    // ServiceWorker
             addEventListener: navigator.serviceWorker.addEventListener.bind(navigator.serviceWorker),
             postMessage: registration.active.postMessage.bind(registration.active)
           };
@@ -72,56 +73,49 @@
       }
     };
 
+    const setStatus  = (html, asHtml = false) => {
+      const el = document.getElementById('status');
+      if (asHtml) el.innerHTML = html; else el.textContent = html;
+    };
+    const setResult  = (val) => { document.getElementById('result').textContent = val; };
+    const setTime    = (ts)  => { document.getElementById('timestamp').textContent = ts !== '-' ? new Date(ts).toLocaleTimeString() : '-'; };
+
     (async () => {
-      const serviceWorker = await getServiceWorker("./thread.js", { scope: "./" });
+      const serviceWorker = await getServiceWorker('./thread.js', { scope: './' });
       if (!serviceWorker) {
-        document.getElementById('status').textContent = 'Service Worker не поддерживается';
+        setStatus('Service Worker не поддерживается');
         return;
       }
 
-      // Подписываемся на сообщения ДО отправки любых команд
       serviceWorker.addEventListener('message', (event) => {
         const data = event.data;
-        if (data.type === 'computation_result') {
-          document.getElementById('result').textContent = data.result;
-          document.getElementById('timestamp').textContent = new Date(data.timestamp).toLocaleTimeString();
-          document.getElementById('status').textContent = 'Результат обновлён';
-        } else if (data.type === 'cache_status') {
-          if (data.hasCache) {
-            document.getElementById('result').textContent = data.result;
-            document.getElementById('timestamp').textContent = new Date(data.timestamp).toLocaleTimeString();
-            document.getElementById('status').textContent = 'Использован закэшированный результат';
-          } else {
-            document.getElementById('status').textContent = 'Кэша нет, запустите вычисления';
-          }
-        } else if (data.type === 'sw_unregistered') {
-          document.getElementById('status').textContent = 'Service Worker удалён';
-          document.getElementById('result').textContent = '-';
-          document.getElementById('timestamp').textContent = '-';
+        if (data.type === MSG.COMPUTING) {
+          setStatus('Вычисления... <span class="spinner"></span>', true);
+        } else if (data.type === MSG.RESULT) {
+          setResult(data.result);
+          setTime(data.timestamp);
+          setStatus(data.fromCache ? 'Использован закешированный результат' : 'Результат обновлён');
+        } else if (data.type === MSG.UNREGISTER) {
+          setStatus('Service Worker удалён');
+          setResult('-');
+          setTime('-');
         }
       });
 
-      // Ждём готовности воркера перед отправкой команд
-      await navigator.serviceWorker.ready;
-
-      // Запрос закэшированного результата при загрузке — только один раз
-      serviceWorker.postMessage({ type: 'get_cache' });
+      serviceWorker.postMessage({ type: MSG.GET_CACHE });
 
       document.getElementById('start').addEventListener('click', () => {
-        document.getElementById('status').innerHTML = 'Вычисления... <span class="spinner"></span>';
         serviceWorker.postMessage({
-          type: 'recalculate',
-          timeout: 3000
+          type: MSG.RECALCULATE,
+          params: { timeout: DEFAULT_TIMEOUT }
         });
       });
 
       document.getElementById('unregister').addEventListener('click', async () => {
-        if (serviceWorker.registration) {
-          serviceWorker.postMessage({ type: 'unregister' });
-          await serviceWorker.registration.unregister();
-          document.getElementById('status').textContent = 'Service Worker удалён';
-          document.getElementById('result').textContent = '-';
-          document.getElementById('timestamp').textContent = '-';
+        const reg = serviceWorker.registration;
+        if (reg) {
+          serviceWorker.postMessage({ type: MSG.UNREGISTER });
+          await reg.unregister();
         }
       });
     })();

@@ -1,4 +1,6 @@
-const slowFunction = (timeout = 3000) => {
+importScripts('./contract.js');
+
+const slowFunction = (timeout = DEFAULT_TIMEOUT) => {
   let start = performance.now();
   let x = 0;
   let i = 0;
@@ -16,32 +18,7 @@ const cache = {
   timestamp: null
 };
 
-const recalculate = (timeout) => {
-  cache.result = slowFunction(timeout);
-  cache.timestamp = Date.now();
-  return {
-    result: cache.result,
-    timestamp: cache.timestamp
-  };
-};
-
-const getCachedResult = () => {
-  if (cache.result !== null) {
-    return {
-      hasCache: true,
-      result: cache.result,
-      timestamp: cache.timestamp,
-      type: 'cache_status'
-    };
-  } else {
-    const result = recalculate(3000);
-    return {
-      hasCache: false,
-      ...result,
-      type: 'cache_status'
-    };
-  }
-};
+let computing = false;
 
 const broadcast = async (msg) => {
   const clients = await self.clients.matchAll();
@@ -50,36 +27,54 @@ const broadcast = async (msg) => {
   }
 };
 
-self.addEventListener('activate', async (evt) => {
-  // console.log('Service Worker активирован');
+const runAndBroadcast = async (timeout = DEFAULT_TIMEOUT) => {
+  if (computing) return;
+  computing = true;
+  await broadcast({ type: MSG.COMPUTING });
+
+  cache.result = slowFunction(timeout);
+  cache.timestamp = Date.now();
+
+  computing = false;
+  await broadcast({
+    type: MSG.RESULT,
+    result: cache.result,
+    timestamp: cache.timestamp,
+    fromCache: false
+  });
+};
+
+self.addEventListener('activate', (evt) => {
   evt.waitUntil(self.clients.claim());
 });
 
-// Обработка входящих сообщений
 self.addEventListener('message', async (evt) => {
-  // console.log('Service Worker получил сообщение:', evt.data);
+  const { type, params = {} } = evt.data;
 
-  switch (evt.data.type) {
-    case 'recalculate':
-      const recalcResult = recalculate(evt.data.timeout || 3000);
-      await broadcast({
-        type: 'computation_result',
-        result: recalcResult.result,
-        timestamp: recalcResult.timestamp
-      });
+  switch (type) {
+    case MSG.GET_CACHE:
+      if (cache.result !== null) {
+        evt.source.postMessage({
+          type: MSG.RESULT,
+          result: cache.result,
+          timestamp: cache.timestamp,
+          fromCache: true
+        });
+      } else {
+        await runAndBroadcast(params.timeout ?? DEFAULT_TIMEOUT);
+      }
       break;
 
-    case 'get_cache':
-      const cacheStatus = getCachedResult();
-      await broadcast(cacheStatus);
+    case MSG.RECALCULATE:
+      computing = false;
+      await runAndBroadcast(params.timeout ?? DEFAULT_TIMEOUT);
       break;
 
-    case 'unregister':
-      // Уведомляем все вкладки о предстоящем удалении
-      await broadcast({ type: 'sw_unregistered' });
+    case MSG.UNREGISTER:
+      await broadcast({ type: MSG.UNREGISTER });
       break;
 
     default:
-      console.warn('Неизвестный тип сообщения:', evt.data.type);
+      console.warn('Неизвестный тип сообщения:', type);
   }
 });
