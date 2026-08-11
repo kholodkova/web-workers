@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Service Worker API</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 800px;
+      margin: 20px auto;
+      padding: 20px;
+    }
+    .controls {
+      margin: 20px 0;
+      display: flex;
+      gap: 10px;
+    }
+    button {
+      padding: 10px 20px;
+      font-size: 16px;
+    }
+    .spinner {
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      border: 2px solid #f3f3f3;
+      border-top: 2px solid #3498db;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <h1>Синхронизация через Service Worker</h1>
+  <div class="controls">
+    <button id="start">Start! (пересчёт)</button>
+    <button id="unregister">Unregister Service Worker</button>
+  </div>
+  <div>
+    <strong>Статус:</strong> <span id="status">Инициализация...</span>
+  </div>
+  <div>
+    <strong>Последний результат:</strong> <span id="result">-</span>
+  </div>
+  <div>
+    <strong>Время вычисления:</strong> <span id="timestamp">-</span>
+  </div>
+
+  <script src="./contract.js"></script>
+  <script>
+    const getServiceWorker = async (scriptURL, options) => {
+      if ('serviceWorker' in navigator) {
+        try {
+          let registration = await navigator.serviceWorker.getRegistration();
+          if (!registration) {
+            registration = await navigator.serviceWorker.register(scriptURL, options);
+          }
+          await navigator.serviceWorker.ready;
+          return {
+            registration: registration,        // ServiceWorkerRegistration
+            container: navigator.serviceWorker, // ServiceWorkerContainer
+            controller: registration.active,    // ServiceWorker
+            addEventListener: navigator.serviceWorker.addEventListener.bind(navigator.serviceWorker),
+            postMessage: registration.active.postMessage.bind(registration.active)
+          };
+        } catch (error) {
+          console.error(`Registration failed with ${error}`);
+        }
+      }
+    };
+
+    const setStatus  = (html, asHtml = false) => {
+      const el = document.getElementById('status');
+      if (asHtml) el.innerHTML = html; else el.textContent = html;
+    };
+    const setResult  = (val) => { document.getElementById('result').textContent = val; };
+    const setTime    = (ts)  => { document.getElementById('timestamp').textContent = ts !== '-' ? new Date(ts).toLocaleTimeString() : '-'; };
+
+    (async () => {
+      const serviceWorker = await getServiceWorker('./thread.js', { scope: './' });
+      if (!serviceWorker) {
+        setStatus('Service Worker не поддерживается');
+        return;
+      }
+
+      serviceWorker.addEventListener('message', (event) => {
+        const data = event.data;
+        if (data.type === MSG.COMPUTING) {
+          setStatus('Вычисления... <span class="spinner"></span>', true);
+        } else if (data.type === MSG.RESULT) {
+          setResult(data.result);
+          setTime(data.timestamp);
+          setStatus(data.fromCache ? 'Использован закешированный результат' : 'Результат обновлён');
+        } else if (data.type === MSG.UNREGISTER) {
+          setStatus('Service Worker удалён');
+          setResult('-');
+          setTime('-');
+        }
+      });
+
+      serviceWorker.postMessage({ type: MSG.GET_CACHE });
+
+      document.getElementById('start').addEventListener('click', () => {
+        serviceWorker.postMessage({
+          type: MSG.RECALCULATE,
+          params: { timeout: DEFAULT_TIMEOUT }
+        });
+      });
+
+      document.getElementById('unregister').addEventListener('click', async () => {
+        const reg = serviceWorker.registration;
+        if (reg) {
+          serviceWorker.postMessage({ type: MSG.UNREGISTER });
+          await reg.unregister();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
